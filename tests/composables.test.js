@@ -65,6 +65,20 @@ describe('useLongPress', () => {
     expect(fn).toHaveBeenCalledTimes(1)
   })
 
+  it('flush 讓按住中的長按立即成立，沒有按住則不動作', () => {
+    vi.useFakeTimers()
+    const fn = vi.fn()
+    const lp = useLongPress(fn)
+    lp.flush()
+    expect(fn).not.toHaveBeenCalled()
+    lp.down(down, 'col', 1)
+    lp.flush()
+    expect(fn).toHaveBeenCalledWith('col', 1)
+    vi.advanceTimersByTime(LONG_PRESS_MS)
+    expect(fn).toHaveBeenCalledTimes(1)
+    expect(lp.consumeClick()).toBe(true)
+  })
+
   it('非主要按鍵不啟動', () => {
     vi.useFakeTimers()
     const fn = vi.fn()

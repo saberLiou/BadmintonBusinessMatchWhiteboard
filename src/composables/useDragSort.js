@@ -1,5 +1,6 @@
 // 以 Pointer Events 實作的拖曳排序（滑鼠與觸控皆可用）
-import { ref } from 'vue'
+// start() 之後，在整個視窗追蹤指標，放開或取消即結束
+import { ref, getCurrentScope, onScopeDispose } from 'vue'
 
 /**
  * 依指標位置找出目標索引
@@ -24,14 +25,12 @@ const SELECTORS = { row: '[data-row]', col: '[data-col]' }
 export function useDragSort(containerRef, { onMove }) {
   const drag = ref(null) // { type, index }
 
-  function start(type, index, e) {
-    if (e.button !== undefined && e.button !== 0) return
+  function start(type, index) {
+    end()
     drag.value = { type, index }
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId)
-    } catch {
-      // 合成事件或不支援時無法擷取指標，拖曳仍可運作
-    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
   }
 
   function move(e) {
@@ -49,10 +48,15 @@ export function useDragSort(containerRef, { onMove }) {
   }
 
   function end() {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', end)
+    window.removeEventListener('pointercancel', end)
     drag.value = null
   }
 
+  if (getCurrentScope()) onScopeDispose(end)
+
   const isDragging = (type, i) => drag.value?.type === type && drag.value.index === i
 
-  return { drag, start, move, end, isDragging }
+  return { drag, start, end, isDragging }
 }

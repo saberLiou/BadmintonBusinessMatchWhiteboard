@@ -11,17 +11,28 @@ export function useLongPress(onLongPress, { delay = LONG_PRESS_MS } = {}) {
   let timer = null
   let origin = null
   let fired = false
+  let pendingArgs = []
 
   function down(e, ...args) {
     if (e.button !== undefined && e.button !== 0) return
     cancel()
     fired = false // 每次按下都重設，避免長按後沒有 click 時吃掉下一次點擊
     origin = { x: e.clientX, y: e.clientY }
-    timer = setTimeout(() => {
-      timer = null
-      fired = true
-      onLongPress(...args)
-    }, delay)
+    pendingArgs = args
+    timer = setTimeout(fire, delay)
+  }
+
+  function fire() {
+    timer = null
+    fired = true
+    onLongPress(...pendingArgs)
+  }
+
+  /** 按住中提前成立（例如 Android 先送出 contextmenu）；沒有按住則不動作 */
+  function flush() {
+    if (!timer) return
+    clearTimeout(timer)
+    fire()
   }
 
   function move(e) {
@@ -41,5 +52,5 @@ export function useLongPress(onLongPress, { delay = LONG_PRESS_MS } = {}) {
     return f
   }
 
-  return { down, move, cancel, consumeClick }
+  return { down, move, cancel, flush, consumeClick }
 }

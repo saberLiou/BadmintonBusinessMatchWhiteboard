@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { nextTick } from 'vue'
-import { mount } from '@vue/test-utils'
+import { nextTick, defineComponent, ref, h } from 'vue'
+import { mount, flushPromises } from '@vue/test-utils'
 import { LONG_PRESS_MS } from '../src/composables/useLongPress'
 import ScoreTable from '../src/components/ScoreTable.vue'
 
@@ -169,19 +169,68 @@ describe('ScoreTable', () => {
     })
   })
 
-  describe('長按進入排序', () => {
+  describe('長按拖曳', () => {
     beforeEach(() => vi.useFakeTimers())
     afterEach(() => vi.useRealTimers())
 
-    it('長按局號送出 start-sorting，放開後的 click 不會選取', async () => {
-      const w = mountTable()
-      const num = w.findAll('[data-test="row-number"]')[0]
-      await num.trigger('pointerdown', { button: 0, clientX: 0, clientY: 0 })
+    const grips = (w) => w.findAll('[data-test="drag-grip"]')
+    const longPress = async (el) => {
+      await el.trigger('pointerdown', { button: 0, clientX: 0, clientY: 0 })
       vi.advanceTimersByTime(LONG_PRESS_MS)
-      expect(w.emitted('start-sorting')).toHaveLength(1)
-      await num.trigger('pointerup')
+      await nextTick()
+    }
+    const onWindow = async (type, init = {}) => {
+      window.dispatchEvent(new MouseEvent(type, init))
+      await nextTick()
+    }
+
+    it('長按局號出現拖曳圖示，拖動送出 move-row，放開即結束', async () => {
+      const w = mountTable({}, { attachTo: document.body })
+      const num = w.findAll('[data-test="row-number"]')[0]
+      await longPress(num)
+      expect(grips(w)).toHaveLength(1)
+      expect(w.findAll('[data-row]')[0].find('[data-test="drag-grip"]').exists()).toBe(true)
+      // jsdom 的版面都是 0，指標在最後一項之後即移到最後
+      await onWindow('pointermove', { clientX: 0, clientY: 100 })
+      expect(w.emitted('move-row')).toEqual([[0, 1]])
+      expect(w.findAll('[data-row]')[1].find('[data-test="drag-grip"]').exists()).toBe(true)
+      await onWindow('pointerup')
+      expect(grips(w)).toHaveLength(0)
+      // 放開後的 click 不當作選取
       await num.trigger('click')
       expect(w.find('[data-test="remove-row"]').exists()).toBe(false)
+      // 結束後移動指標不再排序
+      await onWindow('pointermove', { clientX: 0, clientY: -100 })
+      expect(w.emitted('move-row')).toHaveLength(1)
+      w.unmount()
+    })
+
+    it('長按選手名稱可左右拖動，pointercancel 也會結束', async () => {
+      const w = mountTable({}, { attachTo: document.body })
+      await longPress(w.findAll('[data-test="player-cell"]')[0])
+      expect(grips(w)).toHaveLength(1)
+      await onWindow('pointermove', { clientX: 100, clientY: 0 })
+      expect(w.emitted('move-player')).toEqual([[0, 2]])
+      await onWindow('pointercancel')
+      expect(grips(w)).toHaveLength(0)
+      w.unmount()
+    })
+
+    it('拖曳中阻止觸控捲動，長按成立前不阻止', async () => {
+      const w = mountTable({}, { attachTo: document.body })
+      const num = w.findAll('[data-test="row-number"]')[0]
+      const touchMove = () => {
+        const ev = new Event('touchmove', { bubbles: true, cancelable: true })
+        num.element.dispatchEvent(ev)
+        return ev.defaultPrevented
+      }
+      await num.trigger('pointerdown', { button: 0, clientX: 0, clientY: 0 })
+      expect(touchMove()).toBe(false)
+      vi.advanceTimersByTime(LONG_PRESS_MS)
+      expect(touchMove()).toBe(true)
+      await onWindow('pointerup')
+      expect(touchMove()).toBe(false)
+      w.unmount()
     })
 
     it('移動（捲動）或太快放開不會觸發', async () => {
@@ -194,22 +243,36 @@ describe('ScoreTable', () => {
       vi.advanceTimersByTime(LONG_PRESS_MS - 100)
       await cell.trigger('pointerup')
       vi.advanceTimersByTime(200)
-      expect(w.emitted('start-sorting')).toBeUndefined()
+      await nextTick()
+      expect(grips(w)).toHaveLength(0)
     })
 
-    it('在改名中的輸入框長按（contextmenu）不進入排序，保留原生選單', async () => {
+    it('Android 先送出 contextmenu 時立即開始拖曳，且不顯示選單', async () => {
+      const w = mountTable()
+      const cell = w.findAll('[data-test="player-cell"]')[1]
+      await cell.trigger('pointerdown', { button: 0, clientX: 0, clientY: 0 })
+      const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+      cell.element.dispatchEvent(ev)
+      await nextTick()
+      expect(ev.defaultPrevented).toBe(true)
+      expect(grips(w)).toHaveLength(1)
+      await onWindow('pointerup')
+      w.unmount()
+    })
+
+    it('沒有按住時的右鍵不會開始拖曳', async () => {
+      const w = mountTable()
+      await w.findAll('[data-test="player-cell"]')[1].trigger('contextmenu')
+      expect(grips(w)).toHaveLength(0)
+    })
+
+    it('在改名中的輸入框長按（contextmenu）保留原生選單', async () => {
       const w = mountTable()
       await w.findAll('[data-test="player-cell"]')[0].trigger('click')
       const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
       w.findAll('input')[0].element.dispatchEvent(ev)
       expect(ev.defaultPrevented).toBe(false)
-      expect(w.emitted('start-sorting')).toBeUndefined()
-    })
-
-    it('右鍵（contextmenu）也會進入排序', async () => {
-      const w = mountTable()
-      await w.findAll('[data-test="player-cell"]')[1].trigger('contextmenu')
-      expect(w.emitted('start-sorting')).toHaveLength(1)
+      expect(grips(w)).toHaveLength(0)
     })
   })
 
@@ -233,12 +296,13 @@ describe('ScoreTable', () => {
       w.unmount()
     })
 
-    it('按完成鈕只收到 pointerdown 時不會進入排序', async () => {
+    it('按完成鈕只收到 pointerdown 時不會開始拖曳', async () => {
       const w = mountTable({}, { attachTo: document.body })
       await selectAndLongPressInput(w)
       await w.findAll('[data-test="done-input"]')[1].trigger('pointerdown', { button: 0 })
       vi.advanceTimersByTime(LONG_PRESS_MS * 2)
-      expect(w.emitted('start-sorting')).toBeUndefined()
+      await nextTick()
+      expect(w.find('[data-test="drag-grip"]').exists()).toBe(false)
       w.unmount()
     })
 
@@ -262,31 +326,77 @@ describe('ScoreTable', () => {
     })
   })
 
-  describe('排序模式', () => {
-    it('顯示每局與每位選手的拖曳把手，不顯示刪除', () => {
-      const w = mountTable({ sorting: true })
-      expect(w.findAll('[data-test="grip-row"]')).toHaveLength(2)
-      expect(w.findAll('[data-test="grip-player"]')).toHaveLength(3)
-      expect(w.find('[data-test="remove-row"]').exists()).toBe(false)
-      expect(w.find('[data-test="remove-player"]').exists()).toBe(false)
-    })
-
-    it('分數格鎖定，點選手名稱不會選取', async () => {
-      const w = mountTable({ sorting: true })
-      w.findAll('[data-test="cell"]').forEach((c) => expect(c.attributes('disabled')).toBeDefined())
-      await w.findAll('[data-test="player-cell"]')[0].trigger('click')
-      expect(w.find('[data-test="remove-player"]').exists()).toBe(false)
-    })
-
-    it('方向鍵移動局與選手', async () => {
-      const w = mountTable({ sorting: true })
-      await w.findAll('[data-test="grip-row"]')[0].trigger('keydown', { key: 'ArrowDown' })
-      await w.findAll('[data-test="grip-row"]')[0].trigger('keydown', { key: 'ArrowUp' })
-      await w.findAll('[data-test="grip-player"]')[1].trigger('keydown', { key: 'ArrowLeft' })
-      await w.findAll('[data-test="grip-player"]')[2].trigger('keydown', { key: 'ArrowRight' })
-      // 第 1 局往上、最後一位往右都已到邊界，不送出
+  describe('Alt + 方向鍵移動', () => {
+    it('局號上下移動，焦點跟著該局', async () => {
+      const w = mountTable({}, { attachTo: document.body })
+      const nums = () => w.findAll('[data-test="row-number"]')
+      await nums()[0].trigger('keydown', { key: 'ArrowDown' }) // 沒按 Alt
+      await nums()[0].trigger('keydown', { key: 'ArrowUp', altKey: true }) // 已到邊界
+      await nums()[0].trigger('keydown', { key: 'ArrowLeft', altKey: true }) // 方向不符
+      await nums()[0].trigger('keydown', { key: 'ArrowDown', altKey: true })
       expect(w.emitted('move-row')).toEqual([[0, 1]])
-      expect(w.emitted('move-player')).toEqual([[1, 0]])
+      expect(document.activeElement).toBe(nums()[1].element)
+      w.unmount()
+    })
+
+    it('資料實際移動後仍保持選取，可連續移動多次', async () => {
+      // 父層以 splice 移動資料（與 useBoard 相同，長度會短暫改變）
+      const Parent = defineComponent({
+        setup() {
+          const rows = ref([[1], [2], [3]])
+          const moveRow = (from, to) => rows.value.splice(to, 0, rows.value.splice(from, 1)[0])
+          return () =>
+            h(ScoreTable, { players: ['甲'], rows: rows.value, totals: [6], onMoveRow: moveRow })
+        },
+      })
+      const w = mount(Parent, { attachTo: document.body })
+      await w.findAll('[data-test="row-number"]')[0].trigger('click')
+      for (let i = 0; i < 2; i++) {
+        document.activeElement.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }),
+        )
+        await flushPromises()
+      }
+      expect(w.findAll('[data-test="row-number"]').map((b) => b.text())).toEqual(['1', '2', '3'])
+      expect(w.findAll('[data-test="cell"]').map((c) => c.text())).toEqual(['+2', '+3', '+1'])
+      expect(w.findAll('[data-test="remove-row"]')).toHaveLength(1)
+      expect(w.findAll('[data-row]')[2].find('[data-test="remove-row"]').exists()).toBe(true)
+      w.unmount()
+    })
+
+    it('點選局號後直接按 Alt + 方向鍵即可移動（焦點留在局號上）', async () => {
+      const w = mountTable({}, { attachTo: document.body })
+      await w.findAll('[data-test="row-number"]')[0].trigger('click')
+      expect(w.findAll('[data-test="remove-row"]')).toHaveLength(1)
+      const focused = document.activeElement
+      expect(focused).toBe(w.findAll('[data-test="row-number"]')[0].element)
+      focused.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }),
+      )
+      await nextTick()
+      expect(w.emitted('move-row')).toEqual([[0, 1]])
+      expect(document.activeElement).toBe(w.findAll('[data-test="row-number"]')[1].element)
+      // 選取跟著該局移動
+      const removeRow = w.find('[data-test="remove-row"]').element.closest('[data-row]')
+      expect(
+        w
+          .findAll('[data-row]')
+          .map((x) => x.element)
+          .indexOf(removeRow),
+      ).toBe(1)
+      w.unmount()
+    })
+
+    it('選手名稱左右移動，選取與焦點跟著該選手', async () => {
+      const w = mountTable({}, { attachTo: document.body })
+      await w.findAll('[data-test="player-cell"]')[1].trigger('click')
+      await w.findAll('input')[1].trigger('keydown', { key: 'ArrowRight', altKey: true })
+      await w.findAll('input')[2].trigger('keydown', { key: 'ArrowRight', altKey: true }) // 已到邊界
+      expect(w.emitted('move-player')).toEqual([[1, 2]])
+      expect(document.activeElement).toBe(w.findAll('input')[2].element)
+      const removeTh = w.find('[data-test="remove-player"]').element.closest('th')
+      expect([...removeTh.parentElement.children].indexOf(removeTh)).toBe(3)
+      w.unmount()
     })
   })
 })

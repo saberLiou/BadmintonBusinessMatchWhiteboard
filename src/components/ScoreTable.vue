@@ -1,7 +1,8 @@
 <script setup>
 // 白板表格：顯示選手、各局分數與總分
 // - 短按局號／選手名稱：選取該局／選手，顯示刪除按鈕（選手同時可改名）
-// - 長按（或右鍵）局號／選手名稱：進入排序模式，所有局與選手顯示拖曳把手
+// - 長按局號／選手名稱：出現拖曳圖示，不放開直接拖動調整順序，放開即結束
+// - 鍵盤：聚焦局號或選手名稱時，Alt + 方向鍵移動
 import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { fmt, scoreClass, rowSum, rowFilled } from '../utils/score'
 import { MIN_PLAYERS } from '../composables/useBoard'
@@ -16,8 +17,6 @@ const props = defineProps({
   totals: { type: Array, required: true },
   /** 各欄總分是否已劃掉 */
   struck: { type: Array, default: () => [] },
-  /** 排序模式：顯示拖曳把手、鎖定分數格 */
-  sorting: { type: Boolean, default: false },
   /** 目前選取中的格子 { r, c } */
   activeCell: { type: Object, default: null },
 })
@@ -31,80 +30,83 @@ const emit = defineEmits([
   'move-row', // (from, to)
   'move-player', // (from, to)
   'toggle-struck', // (c)
-  'start-sorting',
 ])
 
 const tableEl = ref(null)
 const nameInputs = ref([])
 const selected = ref(null) // { type: 'row' | 'col', index }
 
-// ---------- 排序（拖曳與鍵盤） ----------
-const { drag, start, move, end, isDragging } = useDragSort(tableEl, {
-  onMove: (type, from, to) => emit(type === 'row' ? 'move-row' : 'move-player', from, to),
-})
-
-// 離開排序模式時中止拖曳
-watch(
-  () => props.sorting,
-  (v) => {
-    if (v) selected.value = null
-    else end()
-  },
-)
-
-/** 把手的方向鍵排序，移動後焦點跟著項目走 */
-async function onGripKey(type, i, e) {
-  const isRow = type === 'row'
-  const step = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -1, ArrowRight: 1 }[e.key]
-  if (!step || isRow !== (e.key === 'ArrowUp' || e.key === 'ArrowDown')) return
-  e.preventDefault()
-  const to = i + step
-  const count = isRow ? props.rows.length : props.players.length
-  if (to < 0 || to >= count) return
-  emit(isRow ? 'move-row' : 'move-player', i, to)
-  await nextTick()
-  tableEl.value?.querySelectorAll(`[data-test="grip-${isRow ? 'row' : 'player'}"]`)[to]?.focus()
-}
-
-// ---------- 選取（短按） ----------
 const isSelected = (type, i) => selected.value?.type === type && selected.value.index === i
 const zoneKey = (type, i) => `${type}-${i}`
 
-const longPress = useLongPress(startSorting)
+// ---------- 長按拖曳 ----------
+const {
+  drag,
+  start: startDrag,
+  isDragging,
+} = useDragSort(tableEl, {
+  onMove: (type, from, to) => emit(type === 'row' ? 'move-row' : 'move-player', from, to),
+})
 
-function startSorting() {
-  if (props.sorting) return
-  longPress.cancel()
+const longPress = useLongPress(beginDrag)
+
+function beginDrag(type, index) {
+  selected.value = null
   document.activeElement?.blur?.()
   try {
     navigator.vibrate?.(10)
   } catch {
     // 不支援震動時略過
   }
-  emit('start-sorting')
+  startDrag(type, index)
 }
 
-/** 右鍵／Android 長按：進入排序；但改名中的輸入框保留原生選單（選字、貼上） */
+function onPressDown(type, index, e) {
+  if (drag.value) return
+  // 輸入框保留原生的長按（選字、游標）；完成鈕與刪除鈕是按鈕，不當作長按起點
+  if (e.target.closest('input, [data-test="done-input"], [data-test="remove-row"]')) return
+  longPress.down(e, type, index)
+}
+
+/** 拖曳中阻止手指移動造成捲動；長按成立前照常捲動 */
+function onTouchMove(e) {
+  if (drag.value && e.cancelable) e.preventDefault()
+}
+
+/** 不顯示長按／右鍵選單；Android 若先送出 contextmenu，長按立即成立。改名中的輸入框保留原生選單 */
 function onContextMenu(e) {
   if (e.target.tagName === 'INPUT') return
   e.preventDefault()
-  startSorting()
+  longPress.flush()
 }
 
-function onPressDown(e) {
-  // 輸入框保留原生的長按（選字、游標）；完成鈕與刪除鈕是按鈕，不當作長按起點
-  if (props.sorting) return
-  if (e.target.closest('input, [data-test="done-input"], [data-test="remove-row"]')) return
-  longPress.down(e)
+/** Alt + 方向鍵移動局（上下）或選手（左右），焦點與選取跟著項目走 */
+async function onMoveKey(type, i, e) {
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+  const isRow = type === 'row'
+  const step = (isRow ? { ArrowUp: -1, ArrowDown: 1 } : { ArrowLeft: -1, ArrowRight: 1 })[e.key]
+  if (!step) return
+  e.preventDefault()
+  const to = i + step
+  const count = isRow ? props.rows.length : props.players.length
+  if (to < 0 || to >= count) return
+  emit(isRow ? 'move-row' : 'move-player', i, to)
+  if (isSelected(type, i)) selected.value = { type, index: to }
+  await nextTick()
+  if (isRow) tableEl.value?.querySelectorAll('[data-test="row-number"]')[to]?.focus()
+  else nameInputs.value[to]?.focus()
 }
 
-function selectRow(r) {
-  if (longPress.consumeClick() || props.sorting) return
+// ---------- 選取（短按） ----------
+function selectRow(r, e) {
+  if (longPress.consumeClick()) return
   selected.value = isSelected('row', r) ? null : { type: 'row', index: r }
+  // macOS Safari 點按鈕不會聚焦；聚焦後才能直接用 Alt + 方向鍵移動
+  e?.currentTarget?.focus?.({ preventScroll: true })
 }
 
 function selectCol(c, e) {
-  if (longPress.consumeClick() || props.sorting) return
+  if (longPress.consumeClick()) return
   // 輸入框內的完成按鈕：結束輸入，不要再聚焦
   if (e.target.closest('button')) return
   selected.value = { type: 'col', index: c }
@@ -114,7 +116,7 @@ function selectCol(c, e) {
 
 /** 以 Tab 聚焦名稱輸入框時也視為選取該選手 */
 function onNameFocus(c) {
-  if (!props.sorting) selected.value = { type: 'col', index: c }
+  selected.value = { type: 'col', index: c }
 }
 
 /**
@@ -171,14 +173,12 @@ onUnmounted(() => {
   longPress.cancel()
 })
 
-// 局或選手增減後索引會位移，取消選取
-watch(
-  () => [props.rows.length, props.players.length],
-  () => (selected.value = null),
-)
+// 局或選手增減後索引會位移，取消選取。
+// 分開監看兩個數字：若 getter 回傳新陣列，移動（splice 使長度短暫改變）時每次都會被視為變動
+watch([() => props.rows.length, () => props.players.length], () => (selected.value = null))
 
 // ---------- 樣式 ----------
-const dragCellClass = 'bg-sky-50 dark:bg-sky-900/30'
+const dragCellClass = 'bg-sky-100 dark:bg-sky-900/50'
 const selectedCellClass = 'bg-sky-50/70 dark:bg-sky-900/20'
 const colClass = (c) =>
   (isDragging('col', c) && dragCellClass) || (isSelected('col', c) && selectedCellClass)
@@ -188,52 +188,39 @@ const rowClass = (r) =>
 /** 可長按的區域：不觸發選字與 iOS 長按選單，但保留捲動 */
 const pressZoneClass = 'select-none [-webkit-touch-callout:none]'
 
-const gripClass =
-  'grid size-7 cursor-grab touch-none place-items-center rounded-md text-slate-400 hover:bg-slate-200 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-sky-400 active:cursor-grabbing dark:hover:bg-slate-700 dark:hover:text-slate-200'
 const removeClass =
   'grid size-7 place-items-center rounded-md text-slate-400 hover:bg-rose-500/15 hover:text-rose-600 disabled:pointer-events-none disabled:opacity-30 dark:hover:text-rose-400'
 
-const showColTools = () => props.sorting || selected.value?.type === 'col'
-const wideFirstCol = () => props.sorting || selected.value?.type === 'row'
+const showColTools = () => selected.value?.type === 'col'
+const wideFirstCol = () => selected.value?.type === 'row'
 </script>
 
 <template>
   <div
     class="board-scroll overflow-auto overscroll-contain rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900"
   >
-    <table ref="tableEl" class="w-full border-collapse text-center" :class="drag && 'select-none'">
+    <table
+      ref="tableEl"
+      class="w-full border-collapse text-center"
+      :class="drag && 'cursor-grabbing select-none'"
+    >
       <!-- 表頭固定置頂（以外層容器為捲動範圍） -->
       <thead
         class="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_var(--color-slate-200)] dark:bg-slate-800 dark:shadow-[0_1px_0_var(--color-slate-700)]"
       >
-        <!-- 排序模式：所有選手的拖曳把手；選取選手時：該選手的刪除按鈕 -->
+        <!-- 選取選手時：該選手的刪除按鈕 -->
         <tr v-if="showColTools()">
           <th></th>
           <th
             v-for="(_, c) in players"
             :key="c"
-            data-col
             :data-select-zone="zoneKey('col', c)"
             class="border-l border-slate-200 px-1 pt-1 dark:border-slate-800"
             :class="colClass(c)"
           >
             <div class="flex h-7 items-center justify-center">
               <button
-                v-if="sorting"
-                :class="gripClass"
-                title="拖曳排序（或用左右方向鍵）"
-                :aria-label="`拖曳排序選手${c + 1}`"
-                data-test="grip-player"
-                @pointerdown="start('col', c, $event)"
-                @pointermove="move"
-                @pointerup="end"
-                @pointercancel="end"
-                @keydown="onGripKey('col', c, $event)"
-              >
-                <GripIcon horizontal />
-              </button>
-              <button
-                v-else-if="isSelected('col', c)"
+                v-if="isSelected('col', c)"
                 :class="removeClass"
                 :disabled="players.length <= MIN_PLAYERS"
                 :title="
@@ -261,18 +248,29 @@ const wideFirstCol = () => props.sorting || selected.value?.type === 'row'
           <th
             v-for="(name, c) in players"
             :key="c"
+            data-col
             :data-select-zone="zoneKey('col', c)"
-            class="min-w-16 border-l border-slate-200 px-1 py-1 dark:border-slate-800"
-            :class="[colClass(c), pressZoneClass, !sorting && 'cursor-pointer']"
+            class="relative min-w-16 cursor-pointer border-l border-slate-200 px-1 py-1 dark:border-slate-800"
+            :class="[colClass(c), pressZoneClass]"
             data-test="player-cell"
             @click="selectCol(c, $event)"
-            @pointerdown="onPressDown"
+            @pointerdown="onPressDown('col', c, $event)"
             @pointermove="longPress.move"
             @pointerup="longPress.cancel"
             @pointercancel="longPress.cancel"
             @pointerleave="longPress.cancel"
+            @touchmove="onTouchMove"
             @contextmenu="onContextMenu"
+            @keydown="onMoveKey('col', c, $event)"
           >
+            <!-- 長按後：拖曳圖示，表示可直接左右拖動 -->
+            <span
+              v-if="isDragging('col', c)"
+              class="pointer-events-none absolute inset-y-0 left-0.5 grid place-items-center text-sky-500"
+              data-test="drag-grip"
+            >
+              <GripIcon horizontal />
+            </span>
             <!-- 未選取時輸入框不接收指標，讓整格可長按；選取後才可直接點選文字 -->
             <DoneInput
               ref="nameInputs"
@@ -283,7 +281,7 @@ const wideFirstCol = () => props.sorting || selected.value?.type === 'row'
               ]"
               :placeholder="`選手${c + 1}`"
               :aria-label="`選手${c + 1}名稱`"
-              :tabindex="sorting ? -1 : undefined"
+              aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
               maxlength="10"
               @focus="onNameFocus(c)"
               @done="(e, committed) => onNameDone(c, e, committed)"
@@ -316,33 +314,22 @@ const wideFirstCol = () => props.sorting || selected.value?.type === 'row'
             class="px-1 text-xs tabular-nums text-slate-400"
             :class="pressZoneClass"
             :data-select-zone="zoneKey('row', r)"
-            @pointerdown="onPressDown"
+            @pointerdown="onPressDown('row', r, $event)"
             @pointermove="longPress.move"
             @pointerup="longPress.cancel"
             @pointercancel="longPress.cancel"
             @pointerleave="longPress.cancel"
+            @touchmove="onTouchMove"
             @contextmenu="onContextMenu"
+            @keydown="onMoveKey('row', r, $event)"
           >
-            <!-- 排序模式：局號與拖曳把手 -->
-            <div v-if="sorting" class="flex items-center justify-between gap-1">
+            <!-- 選取時左側多出刪除按鈕；局號始終是同一個按鈕，點選後焦點才不會遺失 -->
+            <div
+              class="flex items-center gap-1"
+              :class="isSelected('row', r) ? 'justify-between' : 'justify-center'"
+            >
               <button
-                :class="gripClass"
-                title="拖曳排序（或用上下方向鍵）"
-                :aria-label="`拖曳排序第 ${r + 1} 局`"
-                data-test="grip-row"
-                @pointerdown="start('row', r, $event)"
-                @pointermove="move"
-                @pointerup="end"
-                @pointercancel="end"
-                @keydown="onGripKey('row', r, $event)"
-              >
-                <GripIcon />
-              </button>
-              <span class="pr-1">{{ r + 1 }}</span>
-            </div>
-            <!-- 選取時：刪除按鈕與局號 -->
-            <div v-else-if="isSelected('row', r)" class="flex items-center justify-between gap-1">
-              <button
+                v-if="isSelected('row', r)"
                 :class="removeClass"
                 :title="`刪除第 ${r + 1} 局`"
                 :aria-label="`刪除第 ${r + 1} 局`"
@@ -352,25 +339,21 @@ const wideFirstCol = () => props.sorting || selected.value?.type === 'row'
                 <TrashIcon />
               </button>
               <button
-                class="h-11 flex-1 pr-1 text-right"
-                :aria-label="`取消選取第 ${r + 1} 局`"
-                aria-pressed="true"
+                class="flex h-11 flex-1 cursor-pointer items-center gap-0.5"
+                :class="isSelected('row', r) ? 'justify-end pr-1' : 'justify-center'"
+                :aria-label="`${isSelected('row', r) ? '取消選取' : '選取'}第 ${r + 1} 局`"
+                :aria-pressed="isSelected('row', r)"
+                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
                 data-test="row-number"
-                @click="selectRow(r)"
+                @click="selectRow(r, $event)"
               >
+                <!-- 長按後：拖曳圖示，表示可直接上下拖動 -->
+                <span v-if="isDragging('row', r)" class="text-sky-500" data-test="drag-grip">
+                  <GripIcon />
+                </span>
                 {{ r + 1 }}
               </button>
             </div>
-            <button
-              v-else
-              class="h-11 w-full cursor-pointer"
-              :aria-label="`選取第 ${r + 1} 局`"
-              aria-pressed="false"
-              data-test="row-number"
-              @click="selectRow(r)"
-            >
-              {{ r + 1 }}
-            </button>
           </td>
           <td
             v-for="(v, c) in row"
@@ -382,10 +365,8 @@ const wideFirstCol = () => props.sorting || selected.value?.type === 'row'
               class="h-11 w-full text-lg font-bold tabular-nums transition-[background-color] enabled:hover:bg-sky-50 disabled:cursor-default dark:enabled:hover:bg-slate-800"
               :class="[
                 scoreClass(v),
-                sorting && 'opacity-50',
                 activeCell?.r === r && activeCell?.c === c && 'bg-sky-100 dark:bg-sky-900/40',
               ]"
-              :disabled="sorting"
               data-test="cell"
               @click="emit('pick', r, c)"
             >

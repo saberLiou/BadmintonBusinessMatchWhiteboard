@@ -19,7 +19,7 @@
 - A toggle under each total strikes it out, e.g. once that player has settled up.
 - Text inputs show a ✓ button while typing, since mobile keyboards don't always have a "Done" key. Enter also finishes, except while an IME such as Zhuyin is still composing, where it only confirms the text.
 - Tap a round number or player name to show its delete button; a tapped player name also becomes editable. Tapping elsewhere (or the round number again, or ✓ / Enter after renaming) hides it.
-- Long-press (or right-click) a round number or player name to enter sort mode, then drag the grips to reorder rounds and players (arrow keys work too); ✓ in the top-right corner exits.
+- Long-press a round number or player name until a grip icon appears, then drag without lifting to reorder rounds and players; releasing ends the drag. On a keyboard, tap a round number or player name first, then press Alt (⌥ Option on macOS) + ↑/↓ to move the round or ←/→ to move the player.
 - An ⓘ button opens a help dialog, shown automatically on first visit.
 - Share the board as a PNG image (falls back to download when sharing isn't supported).
 - Light and dark themes; everything is saved in the browser's localStorage.
@@ -57,8 +57,10 @@ Tech stack: Vue 3 + Vite + Tailwind CSS v4, tested with Vitest + Vue Test Utils,
 ```
 src/
 ├─ App.vue              # Page layout: header, whiteboard, bottom action bar
-├─ components/          # UI only, props in / emits out: ScoreTable, ScorePicker, DoneInput,
-│                       #   ConfirmDialog, HelpDialog, AppToast, icons
+├─ components/          # UI: ScoreTable, ScorePicker, DoneInput, ConfirmDialog, HelpDialog,
+│                       #   AppToast, icons. Data comes in as props and goes out as emits,
+│                       #   except ConfirmDialog / AppToast, which read the useConfirm /
+│                       #   useToast singletons directly
 ├─ composables/         # State & logic: useBoard (data & persistence), useDragSort,
 │                       #   useLongPress, useConfirm, useToast, useTheme
 └─ utils/               # Pure functions, no Vue: score, renderImage, shareImage
@@ -93,7 +95,7 @@ Arrows point from the importing file to the imported one.
  score.js ◀──────────────────────┴─────────────────────────────────────────────────┘
 ```
 
-Omitted to keep the diagram readable: `App.vue` also imports `icons.js`, `score.js`, and `HelpDialog`, and `ScoreTable.vue` also imports `useLongPress`, plus `MIN_PLAYERS` from `useBoard`.
+Omitted to keep the diagram readable: `App.vue` also imports `icons.js`, `score.js`, `HelpDialog`, `useConfirm` (`askConfirm`), and `useToast` (`showToast`), and `ScoreTable.vue` also imports `useLongPress`, plus `MIN_PLAYERS` from `useBoard`.
 
 ### Data flow when entering a score
 
@@ -138,29 +140,58 @@ Omitted to keep the diagram readable: `App.vue` also imports `icons.js`, `score.
 
 `struck` follows players when they're added, removed, or reordered, and is reset by "Clear". It only affects the on-screen board; shared images always show plain totals.
 
+### Reorder rounds and players
+
+```text
+ long-press a round number / player name       Alt (⌥ Option) + arrow key
+ (useLongPress: held 450 ms, moved ≤ 8 px)     on a selected round number / player name
+                     │                                        │
+                     ▼                                        │
+ useDragSort.start → grip icon shown,                         │
+ touch scrolling blocked until release                        │
+                     │ pointermove on window                  │
+                     ▼                                        │
+ findTargetIndex (rounds by Y, players by X)                  │
+                     │                                        │
+                     └───────────────────┬────────────────────┘
+                                         ▼
+ ┌────────────┐  emit move-row / move-player(from, to)  ┌──────────┐
+ │ ScoreTable │ ──────────────────────────────────────▶ │ App.vue  │
+ └────────────┘                                         └────┬─────┘
+       ▲                                                     │ board.moveRow / movePlayer
+       │ props: rows / players / totals / struck             ▼
+       │                                              ┌─────────────┐  deep watch
+       └───────────────────────────────────────────── │  useBoard   │ ───────────▶ localStorage
+                                                      └─────────────┘
+```
+
+A drag ends on `pointerup` / `pointercancel`; moving more than 8 px before the long-press fires counts as scrolling instead. With the keyboard, the selection and focus follow the moved item, so it can be moved repeatedly. `movePlayer` moves the player's scores in every round and their `struck` flag along with the name.
+
 ### Delete and clear
 
 ```text
  delete (tap to select) / "Clear" button
              │
              ▼
-     needs confirmation? ──── no (empty round) ───────┐
-             │ yes                                    │
-             ▼                                        │
-   askConfirm() → Promise                             │
-             │                                        │
-             ▼                                        │
-      ConfirmDialog                                   │
-   confirm / cancel / Esc                             │
-        │         │                                   │
-     cancel    confirm                                │
-        │         └──────────────┐                    │
-        ▼                        ▼                    ▼
-      abort         removeRow / removePlayer / clearScores
-                                 │
-                                 ▼
-                      showToast → AppToast
+     needs confirmation? ──── no (empty round) ───▶ removeRow (no toast)
+             │ yes
+             ▼
+   askConfirm() → Promise
+             │
+             ▼
+      ConfirmDialog
+   confirm / cancel / Esc
+        │         │
+     cancel    confirm
+        │         │
+        ▼         ▼
+      abort    removeRow / removePlayer / clearScores
+                  │
+                  ▼
+       showToast → AppToast
 ```
+
+`removePlayer` is refused (returns `false`, no toast) when only `MIN_PLAYERS` remain; its button is disabled then anyway.
 
 ### Share image
 
@@ -169,10 +200,15 @@ Omitted to keep the diagram readable: `App.vue` also imports `icons.js`, `score.
                                                                │
                                                   navigator.canShare?
                                                     │              │
-                                                   yes        no / failed
-                                                    ▼              ▼
-                                            Web Share API    <a download>
-                                                          + toast "Image downloaded"
+                                                   yes            no
+                                                    ▼              │
+                                             Web Share API         │
+                                            ┌───────┼───────┐      │
+                                         shared cancelled failed   │
+                                            │ (AbortError)  └──────┤
+                                            ▼       ▼              ▼
+                                          done    done       <a download>
+                                                      + toast "Image downloaded"
 ```
 
 ## Deployment

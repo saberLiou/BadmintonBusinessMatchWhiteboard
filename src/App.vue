@@ -12,7 +12,7 @@ import ConfirmDialog from './components/ConfirmDialog.vue'
 import AppToast from './components/AppToast.vue'
 import DoneInput from './components/DoneInput.vue'
 import HelpDialog from './components/HelpDialog.vue'
-import { InfoIcon, CheckIcon } from './components/icons'
+import { InfoIcon } from './components/icons'
 
 const board = useBoard()
 const { title, players, rows, struck, totals, displayTitle } = board
@@ -20,7 +20,6 @@ const { isDark, toggleTheme } = useTheme()
 const { dialog, askConfirm, closeDialog } = useConfirm()
 const { showToast } = useToast()
 
-const sorting = ref(false) // 排序模式：長按局號或選手名稱進入，顯示拖曳把手
 const picker = ref(null) // { r, c }
 
 const playerLabel = (c) => players.value[c] || `選手${c + 1}`
@@ -29,17 +28,11 @@ watch(displayTitle, (t) => (document.title = t), { immediate: true })
 
 // ---------- 分數 ----------
 function openPicker(r, c) {
-  if (!sorting.value) picker.value = { r, c }
+  picker.value = { r, c }
 }
 function selectScore(v) {
   if (!picker.value) return
   board.setScore(picker.value.r, picker.value.c, v)
-  picker.value = null
-}
-
-// ---------- 排序 ----------
-function startSorting() {
-  sorting.value = true
   picker.value = null
 }
 
@@ -123,7 +116,6 @@ function onKeydown(e) {
   if (dialog.value) closeDialog(false)
   else if (helpOpen.value) closeHelp()
   else if (picker.value) picker.value = null
-  else sorting.value = false
 }
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onKeydown))
@@ -151,19 +143,13 @@ const pickerName = computed(() => (picker.value ? playerLabel(picker.value.c) : 
         />
       </h1>
       <button
-        class="grid size-10 shrink-0 place-items-center rounded-full border shadow-sm transition"
-        :class="
-          sorting
-            ? 'border-slate-900 bg-slate-900 text-white hover:bg-black dark:border-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200'
-            : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-        "
-        :aria-label="sorting ? '完成排序' : '操作說明'"
-        :title="sorting ? '完成排序' : '操作說明'"
-        :data-test="sorting ? 'finish-sorting' : 'open-help'"
-        @click="sorting ? (sorting = false) : openHelp()"
+        class="grid size-10 shrink-0 place-items-center rounded-full border border-slate-300 bg-white text-slate-600 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+        aria-label="操作說明"
+        title="操作說明"
+        data-test="open-help"
+        @click="openHelp"
       >
-        <CheckIcon v-if="sorting" />
-        <InfoIcon v-else />
+        <InfoIcon />
       </button>
       <button
         class="grid size-10 shrink-0 place-items-center rounded-full border border-slate-300 bg-white text-lg shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700"
@@ -181,7 +167,6 @@ const pickerName = computed(() => (picker.value ? playerLabel(picker.value.c) : 
       :rows="rows"
       :totals="totals"
       :struck="struck"
-      :sorting="sorting"
       :active-cell="picker"
       @pick="openPicker"
       @rename="board.renamePlayer"
@@ -191,7 +176,6 @@ const pickerName = computed(() => (picker.value ? playerLabel(picker.value.c) : 
       @move-row="board.moveRow"
       @move-player="board.movePlayer"
       @toggle-struck="board.toggleStruck"
-      @start-sorting="startSorting"
     />
 
     <button
