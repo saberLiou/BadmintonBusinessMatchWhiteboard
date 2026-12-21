@@ -5,10 +5,37 @@
 <h1 align="center">Badminton Business Match Whiteboard</h1>
 
 <p align="center">
-  A simple one-page whiteboard for recording badminton money-match results.<br />
-  Live demo:
+  A simple one-page whiteboard for recording badminton money-match results.
+</p>
+
+<p align="center">
+  Live site:
   <a href="https://saberliou.github.io/BadmintonBusinessMatchWhiteboard/">GitHub Pages</a> ·
   <a href="https://saberliou.gitlab.io/BadmintonBusinessMatchWhiteboard/">GitLab Pages</a>
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#development">Development</a> ·
+  <a href="#project-architecture">Project Architecture</a> ·
+  <a href="#deployment">Deployment</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/saberLiou/BadmintonBusinessMatchWhiteboard/actions/workflows/deploy.yml"><img src="https://img.shields.io/github/actions/workflow/status/saberLiou/BadmintonBusinessMatchWhiteboard/deploy.yml?branch=main&label=CI&logo=github" alt="GitHub Actions CI" /></a>
+  <a href="https://gitlab.com/saberliou/BadmintonBusinessMatchWhiteboard/-/pipelines"><img src="https://img.shields.io/gitlab/pipeline-status/saberliou%2FBadmintonBusinessMatchWhiteboard?branch=main&label=CI&logo=gitlab" alt="GitLab CI/CD" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-main.svg" alt="License: MIT" /></a>
+</p>
+
+<p align="center">
+  <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-24.22.3-5FA04E?logo=nodedotjs" alt="Node.js 24.22.3" /></a>
+  <a href="https://vite.dev"><img src="https://img.shields.io/badge/Vite-6.4.6-9135FF?logo=vite" alt="Vite 6.4.6" /></a>
+  <a href="https://vuejs.org"><img src="https://img.shields.io/badge/Vue-3.5.45-4FC08D?logo=vuedotjs" alt="Vue 3.5.45" /></a>
+  <a href="https://tailwindcss.com"><img src="https://img.shields.io/badge/Tailwind_CSS-4.3.5-06B6D4?logo=tailwindcss" alt="Tailwind CSS 4.3.5" /></a>
+  <a href="https://vitest.dev"><img src="https://img.shields.io/badge/Vitest-5.1.0-6E9F18?logo=vitest" alt="Vitest 5.1.0" /></a>
+  <a href="https://test-utils.vuejs.org"><img src="https://img.shields.io/badge/Vue_Test_Utils-2.4.11-4FC08D?logo=vuedotjs" alt="Vue Test Utils 2.4.11" /></a>
+  <a href="https://prettier.io"><img src="https://img.shields.io/badge/Prettier-3.10.1-F7B93E?logo=prettier" alt="Prettier 3.10.1" /></a>
+  <a href="https://eslint.org"><img src="https://img.shields.io/badge/ESLint-10.15.0-4B32C3?logo=eslint" alt="ESLint 10.15.0" /></a>
 </p>
 
 ## Features
@@ -47,8 +74,6 @@ npm test         # Run unit and component tests (Vitest)
 npm run lint     # Lint with ESLint (`npm run lint:fix` to auto-fix)
 npm run format   # Format with Prettier (`npm run format:check` to check only)
 ```
-
-Tech stack: Vue 3 + Vite + Tailwind CSS v4, tested with Vitest + Vue Test Utils, linted with ESLint (`eslint-plugin-vue`) and formatted with Prettier.
 
 ## Project Architecture
 
