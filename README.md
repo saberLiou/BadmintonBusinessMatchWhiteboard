@@ -11,7 +11,8 @@
 <p align="center">
   Live site:
   <a href="https://saberliou.github.io/BadmintonBusinessMatchWhiteboard/">GitHub Pages</a> ·
-  <a href="https://saberliou.gitlab.io/BadmintonBusinessMatchWhiteboard/">GitLab Pages</a>
+  <a href="https://saberliou.gitlab.io/BadmintonBusinessMatchWhiteboard/">GitLab Pages</a> ·
+  <a href="https://saberliou.bitbucket.io/BadmintonBusinessMatchWhiteboard/">Bitbucket Cloud</a>
 </p>
 
 <p align="center">
@@ -22,8 +23,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/saberLiou/BadmintonBusinessMatchWhiteboard/actions/workflows/deploy.yml"><img src="https://img.shields.io/github/actions/workflow/status/saberLiou/BadmintonBusinessMatchWhiteboard/deploy.yml?branch=main&label=CI&logo=github" alt="GitHub Actions CI" /></a>
-  <a href="https://gitlab.com/saberliou/BadmintonBusinessMatchWhiteboard/-/pipelines"><img src="https://img.shields.io/gitlab/pipeline-status/saberliou%2FBadmintonBusinessMatchWhiteboard?branch=main&label=CI&logo=gitlab" alt="GitLab CI/CD" /></a>
+  <a href="https://github.com/saberLiou/BadmintonBusinessMatchWhiteboard/actions/workflows/deploy.yml"><img src="https://img.shields.io/github/actions/workflow/status/saberLiou/BadmintonBusinessMatchWhiteboard/deploy.yml?branch=main&label=Actions&logo=github" alt="GitHub Actions" /></a>
+  <a href="https://gitlab.com/saberliou/BadmintonBusinessMatchWhiteboard/-/pipelines"><img src="https://img.shields.io/gitlab/pipeline-status/saberliou%2FBadmintonBusinessMatchWhiteboard?branch=main&label=CI/CD&logo=gitlab" alt="GitLab CI/CD" /></a>
+  <a href="https://bitbucket.org/saberLiou/badmintonbusinessmatchwhiteboard/pipelines"><img src="https://img.shields.io/bitbucket/pipelines/saberLiou/badmintonbusinessmatchwhiteboard/main?label=Pipelines&logo=bitbucket" alt="Bitbucket Pipelines" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-main.svg" alt="License: MIT" /></a>
 </p>
 
@@ -68,7 +70,7 @@ Commands:
 nvm use          # Switch to the Node.js version in .nvmrc (run `nvm install` first if missing)
 npm install
 npm run dev      # Start the dev server
-npm run build    # Build to dist/ (relative paths, deployable to GitHub Pages, GitLab Pages, or any static host)
+npm run build    # Build to dist/ (relative paths, deployable to GitHub Pages, GitLab Pages, Bitbucket Cloud, or any static host)
 npm run preview  # Serve the built dist/ locally to check the production build
 npm test         # Run unit and component tests (Vitest)
 npm run lint     # Lint with ESLint (`npm run lint:fix` to auto-fix)
@@ -238,19 +240,20 @@ A drag ends on `pointerup` / `pointercancel`; moving more than 8 px before the l
 
 ## Deployment
 
-Pull requests on GitHub only run the checks; pushes to the default branch (`main`) also deploy, to GitHub Pages and GitLab Pages respectively:
+Pull requests on GitHub only run the checks; pushes to the default branch (`main`) also deploy, to GitHub Pages, GitLab Pages and Bitbucket Cloud respectively:
 
 ```text
  PR (GitHub) → npm ci → lint → format:check → vitest → vite build
  push main   → npm ci → lint → format:check → vitest → vite build → Pages
 ```
 
-| Host         | Pipeline                                           | URL                                                          |
-| ------------ | -------------------------------------------------- | ------------------------------------------------------------ |
-| GitHub Pages | GitHub Actions (`.github/workflows/deploy.yml`)    | https://saberliou.github.io/BadmintonBusinessMatchWhiteboard |
-| GitLab Pages | GitLab CI/CD (`.gitlab-ci.yml`, `build` → `pages`) | https://saberliou.gitlab.io/BadmintonBusinessMatchWhiteboard |
+| Host            | Pipeline                                           | URL                                                             |
+| --------------- | -------------------------------------------------- | --------------------------------------------------------------- |
+| GitHub Pages    | GitHub Actions (`.github/workflows/deploy.yml`)    | https://saberliou.github.io/BadmintonBusinessMatchWhiteboard    |
+| GitLab Pages    | GitLab CI/CD (`.gitlab-ci.yml`, `build` → `pages`) | https://saberliou.gitlab.io/BadmintonBusinessMatchWhiteboard    |
+| Bitbucket Cloud | Bitbucket Pipelines (`bitbucket-pipelines.yml`)    | https://saberliou.bitbucket.io/BadmintonBusinessMatchWhiteboard |
 
-The build uses relative paths (`base: './'`), so the same output works under either URL.
+The build uses relative paths (`base: './'`), so the same output works under any of these URLs.
 
 ## License
 
